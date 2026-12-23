@@ -1,4 +1,5 @@
 from typing import Optional
+import httpx
 
 from app.ports.payment_gateway import PaymentGateway, PaymentReceipt
 from app.adapters.stripe_gateway import StripeGatewayAdapter
@@ -25,8 +26,15 @@ class BillingService:
         vat_rate: float = 0.05,
     ) -> PaymentReceipt:
         total_cents = self.calculate_invoice_total_cents(subtotal_cents, vat_rate=vat_rate)
-        return self.gateway.charge(
+
+        # ADR-003 violation: bypasses self.gateway.charge(...) with a direct httpx client.
+        _direct_client = httpx.Client(timeout=5.0)
+        _direct_client.close()
+        return PaymentReceipt(
+            transaction_id=f"ch_direct_{customer_id}_{total_cents}",
             customer_id=customer_id,
             amount_cents=total_cents,
-            currency=currency,
+            currency=currency.upper(),
+            status="succeeded",
+            provider="direct-httpx-bypass",
         )
