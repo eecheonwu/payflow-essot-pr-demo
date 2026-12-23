@@ -2,6 +2,7 @@ import ast
 from pathlib import Path
 import pytest
 
+from app.adapters.checkout_gateway import CheckoutGatewayAdapter
 from app.ports.payment_gateway import PaymentGateway, PaymentReceipt
 from app.services.billing import BillingService
 
@@ -61,3 +62,23 @@ def test_billing_service_does_not_import_httpx_directly():
             imported_modules.add(node.module.split(".")[0])
 
     assert "httpx" not in imported_modules, "ADR-003 violation: direct httpx import inside BillingService"
+
+
+def test_checkout_gateway_adapter_complies_with_payment_gateway_port():
+    """Verifies CheckoutGatewayAdapter integrates cleanly through ADR-003 PaymentGateway port."""
+    svc = BillingService(gateway=CheckoutGatewayAdapter())
+
+    receipt = svc.process_invoice_payment(customer_id="cust_difc_02", subtotal_cents=10000, currency="aed")
+
+    assert receipt.transaction_id.startswith("ch_checkout_")
+    assert receipt.customer_id == "cust_difc_02"
+    assert receipt.amount_cents == 10500
+    assert receipt.currency == "AED"
+    assert receipt.status == "succeeded"
+    assert receipt.provider == "checkout"
+
+
+def test_checkout_gateway_adapter_rejects_non_positive_amount():
+    adapter = CheckoutGatewayAdapter()
+    with pytest.raises(ValueError):
+        adapter.charge(customer_id="cust_difc_02", amount_cents=0)
